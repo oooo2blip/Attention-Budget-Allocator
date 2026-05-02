@@ -57,4 +57,25 @@ export const recommendationApi = {
   getRecommendations: () => api.get('/recommendations')
 }
 
+export const stateApi = {
+  getCurrentState: () => api.get('/states/current'),
+  getStateByDate: (date) => api.get(`/states/date/${date}`),
+  getStateTrends: (days) => api.get(`/states/trends?days=${days}`),
+  getStateTrendAnalysis: (days) => api.get(`/states/trends/analysis?days=${days}`)
+}
+
+export const simulationApi = {
+  simulateDays: (request) => api.post('/simulation/days', request),
+  simulateDaysSimple: (days, useInertia) => 
+    api.get(`/simulation/days/${days}?useInertia=${useInertia !== false}`)
+}
+
+export const inertiaApi = {
+  getInertiaAnalysis: () => api.get('/inertia/analysis')
+}
+
+export const advancedRecommendationApi = {
+  getAdvancedRecommendations: () => api.get('/recommendations/advanced')
+}
+
 export default api
