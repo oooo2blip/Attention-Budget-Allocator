@@ -75,46 +75,103 @@
               :task-contribution="getTaskContribution(task.id)"
               :is-low-value="isTaskLowValue(task.id)"
               @change="handleAllocationChange"
+              @drag-start="onDragStart"
+              @drag-end="onDragEnd"
             />
           </div>
         </div>
       </div>
 
       <div class="right-section">
-        <div class="card">
+        <div class="card result-card" :class="{ 'calculating': isCalculating }">
           <h2 class="section-title">
             <span class="section-icon">📊</span>
             实时计算结果
+            <span v-if="isCalculating" class="calculating-indicator">
+              <span class="pulse-dot"></span>
+              计算中...
+            </span>
           </h2>
           
           <div v-if="!hasAllocations" class="result-placeholder">
             <div class="placeholder-icon">🔮</div>
             <p class="placeholder-text">开始分配注意力</p>
-            <p class="placeholder-hint">在左侧任务列表中输入分配值，这里将实时显示计算结果</p>
+            <p class="placeholder-hint">在左侧拖动滑块调整分配，这里将实时显示计算结果</p>
           </div>
           
           <div v-else class="result-panel">
-            <ProgressBar
-              label="😊 快乐值"
-              :current="simulationResult?.happinessValue || 0"
-              :max="100"
-              color="yellow"
-              :show-details="false"
-            />
+            <div class="metric-row happiness-metric">
+              <div class="metric-header">
+                <span class="metric-icon">😊</span>
+                <span class="metric-label">快乐值</span>
+              </div>
+              <div class="metric-value-group">
+                <AnimatedNumber 
+                  :value="animatedHappiness" 
+                  :decimals="1"
+                  class="metric-number"
+                />
+                <span class="metric-unit">/ 100</span>
+              </div>
+            </div>
             
-            <ProgressBar
-              label="📈 成长值"
-              :current="simulationResult?.growthValue || 0"
-              :max="100"
-              color="green"
-              :show-details="false"
-            />
+            <div class="progress-bar-row">
+              <ProgressBar
+                label=""
+                :current="animatedHappiness"
+                :max="100"
+                color="yellow"
+                :show-details="false"
+                :show-label="false"
+              />
+            </div>
             
+            <div class="metric-row growth-metric">
+              <div class="metric-header">
+                <span class="metric-icon">📈</span>
+                <span class="metric-label">成长值</span>
+              </div>
+              <div class="metric-value-group">
+                <AnimatedNumber 
+                  :value="animatedGrowth" 
+                  :decimals="1"
+                  class="metric-number"
+                />
+                <span class="metric-unit">/ 100</span>
+              </div>
+            </div>
+            
+            <div class="progress-bar-row">
+              <ProgressBar
+                label=""
+                :current="animatedGrowth"
+                :max="100"
+                color="green"
+                :show-details="false"
+                :show-label="false"
+              />
+            </div>
+
+            <div class="metric-row burnout-metric">
+              <div class="metric-header">
+                <span class="metric-icon">🔥</span>
+                <span class="metric-label">倦怠变化</span>
+              </div>
+              <div class="metric-value-group">
+                <AnimatedNumber 
+                  :value="animatedBurnoutChange" 
+                  :decimals="1"
+                  class="metric-number"
+                  :class="{ 'positive': animatedBurnoutChange > 0, 'negative': animatedBurnoutChange < 0 }"
+                />
+              </div>
+            </div>
+
             <div class="waste-rate-section">
               <div class="waste-header">
                 <span class="waste-label">⚠️ 注意力浪费率</span>
                 <span :class="['waste-value', `waste-${wasteLevel}`]">
-                  {{ (simulationResult?.wasteRate || 0).toFixed(1) }}%
+                  <AnimatedNumber :value="animatedWasteRate" :decimals="1" />%
                 </span>
               </div>
               <div class="waste-description" v-if="simulationResult?.wasteRate">
@@ -179,8 +236,8 @@
               <span class="tip-text">权重越高的任务，成长值贡献越大</span>
             </li>
             <li>
-              <span class="tip-icon">📊</span>
-              <span class="tip-text">定期查看趋势页面，了解长期变化趋势</span>
+              <span class="tip-icon">🎚️</span>
+              <span class="tip-text">拖动滑块实时调整，结果自动计算</span>
             </li>
           </ul>
         </div>
@@ -237,12 +294,13 @@
 </template>
 
 <script setup>
-import { ref, computed, reactive, onMounted, watch } from 'vue'
+import { ref, computed, reactive, onMounted, watch, nextTick } from 'vue'
 import { poolApi, taskApi, allocationApi, stateApi } from '../services/api'
 import ProgressBar from '../components/ProgressBar.vue'
 import TaskCard from '../components/TaskCard.vue'
 import CreateTaskModal from '../components/CreateTaskModal.vue'
 import StatusPanel from '../components/StatusPanel.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
 
 const todayDate = computed(() => {
   const now = new Date()
@@ -273,6 +331,21 @@ const editingTask = ref(null)
 const isCalculating = ref(false)
 const isSaving = ref(false)
 const currentState = ref(null)
+const isDragging = ref(false)
+
+const animatedHappiness = ref(0)
+const animatedGrowth = ref(0)
+const animatedWasteRate = ref(0)
+const animatedBurnoutChange = ref(0)
+
+watch(() => simulationResult.value, (result) => {
+  if (result) {
+    animatedHappiness.value = result.happinessValue || 0
+    animatedGrowth.value = result.growthValue || 0
+    animatedWasteRate.value = result.wasteRate || 0
+    animatedBurnoutChange.value = result.burnoutDelta || 0
+  }
+}, { deep: true })
 
 const hasAllocations = computed(() => {
   return Object.values(allocations).some(v => v > 0)
@@ -349,6 +422,11 @@ const loadData = async () => {
     if (stateRes.success && stateRes.data) {
       currentState.value = stateRes.data
     }
+    
+    if (hasAllocations.value) {
+      await nextTick()
+      handleSimulate()
+    }
   } catch (error) {
     console.error('加载数据失败:', error)
     addDefaultTasks()
@@ -371,9 +449,24 @@ const addDefaultTasks = () => {
 
 const handleAllocationChange = () => {
   if (hasAllocations.value) {
-    debouncedSimulate()
+    if (isDragging.value) {
+      debouncedSimulateDrag()
+    } else {
+      debouncedSimulate()
+    }
   } else {
     simulationResult.value = null
+  }
+}
+
+const onDragStart = () => {
+  isDragging.value = true
+}
+
+const onDragEnd = () => {
+  isDragging.value = false
+  if (hasAllocations.value) {
+    handleSimulate()
   }
 }
 
@@ -383,9 +476,26 @@ const debouncedSimulate = () => {
   simulateTimeout = setTimeout(handleSimulate, 300)
 }
 
+let dragSimulateTimeout = null
+const debouncedSimulateDrag = () => {
+  if (dragSimulateTimeout) clearTimeout(dragSimulateTimeout)
+  dragSimulateTimeout = setTimeout(handleSimulate, 150)
+}
+
+let lastRequestTime = 0
+let pendingRequest = false
+
 const handleSimulate = async () => {
   if (!hasAllocations.value) return
   
+  const now = Date.now()
+  
+  if (now - lastRequestTime < 100) {
+    pendingRequest = true
+    return
+  }
+  
+  lastRequestTime = now
   isCalculating.value = true
   
   try {
@@ -402,6 +512,13 @@ const handleSimulate = async () => {
     
     if (res.success) {
       simulationResult.value = res.data
+    }
+    
+    await nextTick()
+    
+    if (pendingRequest) {
+      pendingRequest = false
+      handleSimulate()
     }
   } catch (error) {
     console.error('模拟计算失败:', error)
@@ -656,6 +773,32 @@ onMounted(() => {
   padding-right: 0.5rem;
 }
 
+.result-card {
+  transition: all 0.3s ease;
+}
+
+.result-card.calculating {
+  box-shadow: 0 0 20px rgba(0, 255, 255, 0.1);
+}
+
+.calculating-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--accent-cyan);
+  opacity: 0.8;
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--accent-cyan);
+  border-radius: 50%;
+  animation: pulse 1s infinite;
+}
+
 .result-placeholder {
   text-align: center;
   padding: 3rem 1rem;
@@ -683,7 +826,77 @@ onMounted(() => {
 .result-panel {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1rem;
+}
+
+.metric-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  background: var(--bg-secondary);
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  transition: all 0.3s ease;
+}
+
+.metric-row:hover {
+  border-color: rgba(0, 255, 255, 0.3);
+}
+
+.metric-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.metric-icon {
+  font-size: 1.2rem;
+}
+
+.metric-label {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.metric-value-group {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.metric-number {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.metric-number.positive {
+  color: var(--accent-red);
+}
+
+.metric-number.negative {
+  color: var(--accent-green);
+}
+
+.metric-unit {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.happiness-metric .metric-number {
+  color: var(--accent-yellow);
+}
+
+.growth-metric .metric-number {
+  color: var(--accent-green);
+}
+
+.burnout-metric .metric-number {
+  color: var(--accent-orange);
+}
+
+.progress-bar-row {
+  padding: 0 0.25rem;
 }
 
 .waste-rate-section {
