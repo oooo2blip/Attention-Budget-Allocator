@@ -16,8 +16,17 @@
         </div>
       </div>
       <div class="task-cost">
-        <span class="cost-label">基础消耗</span>
-        <span class="cost-value">{{ task.cost }}</span>
+        <div class="cost-header">
+          <span class="cost-label">标准消耗</span>
+          <span class="cost-value">{{ task.cost }}</span>
+        </div>
+        <button 
+          class="use-default-btn"
+          @click="useDefaultCost"
+          :disabled="allocation === task.cost"
+        >
+          🎯 使用标准消耗
+        </button>
       </div>
     </div>
     
@@ -151,6 +160,11 @@ const handleInput = () => {
   emitUpdate()
 }
 
+const useDefaultCost = () => {
+  allocation.value = props.task.cost
+  emitUpdate()
+}
+
 const emitUpdate = () => {
   emit('update:modelValue', allocation.value)
   emit('change', { taskId: props.task.id, amount: allocation.value })
@@ -271,7 +285,13 @@ const emitUpdate = () => {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 0.25rem;
+  gap: 0.5rem;
+}
+
+.cost-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
 }
 
 .cost-label {
@@ -283,6 +303,31 @@ const emitUpdate = () => {
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--accent-cyan);
+}
+
+.use-default-btn {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.75rem;
+  background: linear-gradient(135deg, rgba(0, 255, 255, 0.15), rgba(0, 170, 255, 0.1));
+  border: 1px solid rgba(0, 255, 255, 0.3);
+  border-radius: 6px;
+  color: var(--accent-cyan);
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.use-default-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+  color: var(--bg-primary);
+  box-shadow: 0 0 10px rgba(0, 255, 255, 0.4);
+}
+
+.use-default-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: var(--bg-secondary);
+  border-color: var(--border-color);
+  color: var(--text-muted);
 }
 
 .task-body {

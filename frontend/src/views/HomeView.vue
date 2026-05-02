@@ -334,7 +334,7 @@ const loadData = async () => {
       tasks.value = tasksRes.data
       tasks.value.forEach(task => {
         if (allocations[task.id] === undefined) {
-          allocations[task.id] = 0
+          allocations[task.id] = task.cost
         }
       })
     }
@@ -354,7 +354,7 @@ const addDefaultTasks = () => {
   ]
   tasks.value = defaultTasks
   defaultTasks.forEach(task => {
-    allocations[task.id] = 0
+    allocations[task.id] = task.cost
   })
 }
 
@@ -443,13 +443,13 @@ const createTask = async (taskData) => {
     const res = await taskApi.createTask(taskData)
     if (res.success) {
       tasks.value.unshift(res.data)
-      allocations[res.data.id] = 0
+      allocations[res.data.id] = res.data.cost
     }
   } catch (error) {
     console.error('创建任务失败:', error)
     const newTask = { ...taskData, id: Date.now() }
     tasks.value.unshift(newTask)
-    allocations[newTask.id] = 0
+    allocations[newTask.id] = newTask.cost
   }
   closeCreateTaskModal()
 }
