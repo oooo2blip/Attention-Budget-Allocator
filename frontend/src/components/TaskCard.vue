@@ -1,5 +1,5 @@
 <template>
-  <div class="task-card" :class="{ 'low-value': isLowValue }">
+  <div class="task-card" :class="{ 'low-value': isLowValue, 'has-allocation': allocation > 0 }">
     <div class="task-header">
       <div class="task-info">
         <span class="task-icon">{{ taskIcon }}</span>
@@ -31,31 +31,18 @@
     </div>
     
     <div class="task-body">
-      <div class="allocation-input-group">
-        <label class="input-label">分配注意力</label>
-        <div class="input-controls">
-          <button 
-            class="control-btn minus"
-            @click="adjustAllocation(-1)"
-            :disabled="allocation <= 0"
-          >
-            −
-          </button>
-          <input 
-            type="number" 
-            v-model.number="allocation"
-            min="0"
-            max="100"
-            class="allocation-input"
-            @input="handleInput"
-          />
-          <button 
-            class="control-btn plus"
-            @click="adjustAllocation(1)"
-          >
-            +
-          </button>
-        </div>
+      <div class="allocation-section">
+        <AllocationSlider
+          v-model="allocation"
+          :max="100"
+          :min="0"
+          :show-default="true"
+          :default-value="task.cost"
+          @change="emitUpdate"
+          @use-default="useDefaultCost"
+          @drag-start="onDragStart"
+          @drag-end="onDragEnd"
+        />
       </div>
       
       <div class="task-meta">
@@ -86,6 +73,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import AllocationSlider from './AllocationSlider.vue'
 
 const props = defineProps({
   task: {
@@ -106,7 +94,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'change'])
+const emit = defineEmits(['update:modelValue', 'change', 'drag-start', 'drag-end'])
 
 const allocation = ref(props.modelValue)
 
@@ -149,17 +137,6 @@ const getRewardDisplayName = (type) => {
   return names[type] || type
 }
 
-const adjustAllocation = (delta) => {
-  const newValue = Math.max(0, Math.min(100, (allocation.value || 0) + delta))
-  allocation.value = newValue
-  emitUpdate()
-}
-
-const handleInput = () => {
-  allocation.value = Math.max(0, Math.min(100, allocation.value || 0))
-  emitUpdate()
-}
-
 const useDefaultCost = () => {
   allocation.value = props.task.cost
   emitUpdate()
@@ -168,6 +145,14 @@ const useDefaultCost = () => {
 const emitUpdate = () => {
   emit('update:modelValue', allocation.value)
   emit('change', { taskId: props.task.id, amount: allocation.value })
+}
+
+const onDragStart = () => {
+  emit('drag-start', props.task.id)
+}
+
+const onDragEnd = () => {
+  emit('drag-end', props.task.id)
 }
 </script>
 
@@ -194,6 +179,10 @@ const emitUpdate = () => {
 .task-card.low-value:hover {
   border-color: rgba(255, 68, 68, 0.5);
   box-shadow: 0 0 20px rgba(255, 68, 68, 0.15);
+}
+
+.task-card.has-allocation {
+  background: linear-gradient(135deg, rgba(0, 255, 255, 0.03), rgba(0, 170, 255, 0.03));
 }
 
 .task-header {
@@ -314,6 +303,7 @@ const emitUpdate = () => {
   color: var(--accent-cyan);
   transition: all 0.2s ease;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .use-default-btn:hover:not(:disabled) {
@@ -332,70 +322,20 @@ const emitUpdate = () => {
 
 .task-body {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 1rem;
-}
-
-.allocation-input-group {
-  display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.75rem;
 }
 
-.input-label {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
-.input-controls {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.control-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  font-size: 1.25rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  color: var(--text-primary);
-  transition: all 0.2s ease;
-  padding: 0;
-}
-
-.control-btn:hover:not(:disabled) {
-  background: var(--accent-cyan);
-  color: var(--bg-primary);
-  border-color: var(--accent-cyan);
-}
-
-.control-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.allocation-input {
-  width: 70px;
-  height: 36px;
-  text-align: center;
-  font-size: 1rem;
-  font-weight: 600;
-  padding: 0;
-  border-radius: 8px;
+.allocation-section {
+  width: 100%;
 }
 
 .task-meta {
   display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border-color);
 }
 
 .meta-item {
@@ -450,15 +390,19 @@ const emitUpdate = () => {
 }
 
 @media (max-width: 500px) {
-  .task-body {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  
   .task-meta {
     flex-direction: row;
     width: 100%;
     justify-content: space-between;
+  }
+  
+  .task-header {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  
+  .task-cost {
+    align-items: flex-start;
   }
 }
 </style>

@@ -69,21 +69,15 @@
                 <span class="task-name">{{ task.name }}</span>
               </div>
               <div class="task-allocation-input">
-                <button 
-                  class="btn-minus" 
-                  @click="adjustAllocation(task.id, -5)"
-                >−</button>
-                <input 
-                  type="number"
-                  v-model.number="allocations[task.id]"
-                  min="0"
-                  max="200"
-                  class="allocation-input"
+                <AllocationSlider
+                  v-model="allocations[task.id]"
+                  :max="100"
+                  :min="0"
+                  :show-default="true"
+                  :default-value="task.cost"
+                  @change="onAllocationChange"
+                  @use-default="() => { allocations[task.id] = task.cost; onAllocationChange(); }"
                 />
-                <button 
-                  class="btn-plus" 
-                  @click="adjustAllocation(task.id, 5)"
-                >+</button>
               </div>
             </div>
           </div>
@@ -95,7 +89,7 @@
                 class="summary-value"
                 :class="{ 'overdraft': totalAllocated > 100 }"
               >
-                {{ totalAllocated }} / 100
+                <AnimatedNumber :value="totalAllocated" :decimals="0" /> / 100
               </span>
             </div>
             <ProgressBar
@@ -108,21 +102,32 @@
           </div>
         </div>
 
-        <button 
-          class="btn-primary compare-btn" 
-          @click="runComparison"
-          :disabled="!canRunComparison || isComparing"
-        >
-          {{ isComparing ? '计算中...' : '🚀 开始对比' }}
-        </button>
+        <div class="auto-update-info" v-if="canRunComparison">
+          <div class="info-content">
+            <span class="info-icon">⚡</span>
+            <span class="info-text">
+              {{ isComparing ? '计算中...' : '自动计算已启用' }}
+            </span>
+          </div>
+        </div>
       </div>
 
       <div class="results-section">
-        <div v-if="!comparisonResult" class="result-placeholder">
+        <div v-if="!canRunComparison" class="result-placeholder">
           <div class="placeholder-icon">🔄</div>
           <p class="placeholder-text">选择Persona并设置分配</p>
           <p class="placeholder-hint">
-            选择至少2个Persona，设置注意力分配，然后点击"开始对比"
+            选择至少2个Persona，设置注意力分配即可开始对比
+          </p>
+        </div>
+
+        <div v-else-if="!comparisonResult && isComparing" class="result-placeholder">
+          <div class="placeholder-icon calculating">
+            <span class="spinner"></span>
+          </div>
+          <p class="placeholder-text">计算对比结果中...</p>
+          <p class="placeholder-hint">
+            请稍候，正在为所有选中的Persona进行计算
           </p>
         </div>
 
@@ -145,12 +150,16 @@
               <div class="summary-item" v-if="comparisonResult.summary.highestHappinessPersona">
                 <span class="item-label">😊 最快乐</span>
                 <span class="item-value">{{ comparisonResult.summary.highestHappinessPersona }}</span>
-                <span class="item-detail">{{ comparisonResult.summary.highestHappinessValue?.toFixed(1) }}</span>
+                <span class="item-detail">
+                  <AnimatedNumber :value="comparisonResult.summary.highestHappinessValue" :decimals="1" />
+                </span>
               </div>
               <div class="summary-item" v-if="comparisonResult.summary.highestGrowthPersona">
                 <span class="item-label">📈 最成长</span>
                 <span class="item-value">{{ comparisonResult.summary.highestGrowthPersona }}</span>
-                <span class="item-detail">{{ comparisonResult.summary.highestGrowthValue?.toFixed(1) }}</span>
+                <span class="item-detail">
+                  <AnimatedNumber :value="comparisonResult.summary.highestGrowthValue" :decimals="1" />
+                </span>
               </div>
               <div class="summary-item" v-if="comparisonResult.summary.lowestBurnoutPersona">
                 <span class="item-label">🔥 最不易倦怠</span>
@@ -218,7 +227,11 @@
                     <span class="stat-label">快乐值</span>
                   </div>
                   <div class="stat-value-bar">
-                    <span class="stat-number">{{ result.happinessValue?.toFixed(1) || 0 }}</span>
+                    <AnimatedNumber 
+                      class="stat-number"
+                      :value="result.happinessValue || 0" 
+                      :decimals="1" 
+                    />
                     <div class="mini-progress">
                       <div 
                         class="progress-fill happiness-fill"
@@ -234,7 +247,11 @@
                     <span class="stat-label">成长值</span>
                   </div>
                   <div class="stat-value-bar">
-                    <span class="stat-number">{{ result.growthValue?.toFixed(1) || 0 }}</span>
+                    <AnimatedNumber 
+                      class="stat-number"
+                      :value="result.growthValue || 0" 
+                      :decimals="1" 
+                    />
                     <div class="mini-progress">
                       <div 
                         class="progress-fill growth-fill"
@@ -254,7 +271,11 @@
                       class="stat-number"
                       :class="{ 'burnout-positive': (result.burnoutChange || 0) <= 0, 'burnout-negative': (result.burnoutChange || 0) > 0 }"
                     >
-                      {{ (result.burnoutChange || 0) >= 0 ? '+' : '' }}{{ result.burnoutChange?.toFixed(1) || 0 }}
+                      {{ (result.burnoutChange || 0) >= 0 ? '+' : '' }}
+                      <AnimatedNumber 
+                        :value="result.burnoutChange || 0" 
+                        :decimals="1" 
+                      />
                     </span>
                   </div>
                 </div>
@@ -265,7 +286,11 @@
                     <span class="stat-label">浪费率</span>
                   </div>
                   <div class="stat-value-bar">
-                    <span class="stat-number">{{ result.wasteRate?.toFixed(1) || 0 }}%</span>
+                    <AnimatedNumber 
+                      class="stat-number"
+                      :value="result.wasteRate || 0" 
+                      :decimals="1" 
+                    />%
                   </div>
                 </div>
               </div>
@@ -329,10 +354,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { personaApi, taskApi, comparisonApi } from '../services/api'
 import ProgressBar from '../components/ProgressBar.vue'
+import AllocationSlider from '../components/AllocationSlider.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
 
 const router = useRouter()
 
@@ -352,6 +379,10 @@ const canRunComparison = computed(() => {
   return selectedPersonaIds.value.length >= 2 && 
          totalAllocated.value > 0
 })
+
+let debounceTimer = null
+let lastRequestTime = 0
+let pendingRequest = false
 
 const loadPersonas = async () => {
   loadingPersonas.value = true
@@ -390,9 +421,7 @@ const togglePersonaSelection = (id) => {
   }
 }
 
-const adjustAllocation = (taskId, delta) => {
-  const current = allocations.value[taskId] || 0
-  allocations.value[taskId] = Math.max(0, current + delta)
+const onAllocationChange = () => {
 }
 
 const getTaskTypeLabel = (type) => {
@@ -452,8 +481,15 @@ const goToPersonaConfig = () => {
 const runComparison = async () => {
   if (!canRunComparison.value) return
   
+  const now = Date.now()
+  
+  if (now - lastRequestTime < 200) {
+    pendingRequest = true
+    return
+  }
+  
+  lastRequestTime = now
   isComparing.value = true
-  comparisonResult.value = null
   
   try {
     const allocationItems = Object.entries(allocations.value)
@@ -474,13 +510,37 @@ const runComparison = async () => {
     if (res.success) {
       comparisonResult.value = res.data
     }
+    
+    await nextTick()
+    
+    if (pendingRequest) {
+      pendingRequest = false
+      runComparison()
+    }
   } catch (error) {
     console.error('对比计算失败:', error)
-    alert('对比计算失败，请重试')
   } finally {
     isComparing.value = false
   }
 }
+
+const debouncedRunComparison = () => {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer)
+  }
+  
+  debounceTimer = setTimeout(() => {
+    runComparison()
+  }, 350)
+}
+
+watch([selectedPersonaIds, allocations], () => {
+  if (canRunComparison.value) {
+    debouncedRunComparison()
+  } else {
+    comparisonResult.value = null
+  }
+}, { deep: true, flush: 'post' })
 
 onMounted(() => {
   loadPersonas()
@@ -519,7 +579,7 @@ onMounted(() => {
 
 .comparison-layout {
   display: grid;
-  grid-template-columns: 320px 1fr;
+  grid-template-columns: 350px 1fr;
   gap: 2rem;
 }
 
@@ -637,17 +697,16 @@ onMounted(() => {
 .task-allocation-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  max-height: 300px;
+  gap: 0.75rem;
+  max-height: 350px;
   overflow-y: auto;
   padding-right: 0.25rem;
 }
 
 .task-allocation-item {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 0.5rem;
   padding: 0.75rem;
   background: var(--bg-secondary);
   border-radius: 8px;
@@ -698,41 +757,7 @@ onMounted(() => {
 }
 
 .task-allocation-input {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.btn-minus, .btn-plus {
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 4px;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-size: 1rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease;
-}
-
-.btn-minus:hover, .btn-plus:hover {
-  background: var(--accent-cyan);
-  color: white;
-}
-
-.allocation-input {
-  width: 50px;
-  height: 28px;
-  text-align: center;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-size: 0.85rem;
-  font-weight: 600;
+  width: 100%;
 }
 
 .allocation-summary {
@@ -744,6 +769,7 @@ onMounted(() => {
 .summary-row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   margin-bottom: 0.75rem;
 }
 
@@ -753,7 +779,7 @@ onMounted(() => {
 }
 
 .summary-value {
-  font-size: 1rem;
+  font-size: 1.1rem;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -762,15 +788,24 @@ onMounted(() => {
   color: var(--accent-red, #ff4444);
 }
 
-.compare-btn {
-  width: 100%;
-  padding: 1rem;
-  font-size: 1rem;
+.auto-update-info {
+  background: linear-gradient(135deg, rgba(0, 255, 255, 0.1), rgba(0, 170, 255, 0.1));
+  border: 1px solid rgba(0, 255, 255, 0.3);
+  border-radius: 8px;
+  padding: 0.75rem;
 }
 
-.compare-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.info-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--accent-cyan);
+  font-size: 0.9rem;
+}
+
+.info-icon {
+  font-size: 1rem;
 }
 
 .results-section {
@@ -794,6 +829,27 @@ onMounted(() => {
   font-size: 4rem;
   margin-bottom: 1rem;
   opacity: 0.5;
+}
+
+.placeholder-icon.calculating {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 80px;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--border-color);
+  border-top-color: var(--accent-cyan);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 .placeholder-text {
@@ -1109,7 +1165,7 @@ onMounted(() => {
 .progress-fill {
   height: 100%;
   border-radius: 2px;
-  transition: width 0.3s ease;
+  transition: width 0.5s ease;
 }
 
 .progress-fill.happiness-fill {
@@ -1190,6 +1246,7 @@ onMounted(() => {
   height: 100%;
   background: var(--accent-cyan);
   border-radius: 2px;
+  transition: width 0.5s ease;
 }
 
 .trait-fill.trait-red {
@@ -1215,7 +1272,7 @@ onMounted(() => {
     gap: 1rem;
   }
   
-  .compare-btn {
+  .auto-update-info {
     grid-column: 1 / -1;
   }
 }
