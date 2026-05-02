@@ -78,4 +78,27 @@ export const advancedRecommendationApi = {
   getAdvancedRecommendations: () => api.get('/recommendations/advanced')
 }
 
+export const personaApi = {
+  getAllPersonas: () => api.get('/personas'),
+  getPersonaById: (id) => api.get(`/personas/${id}`),
+  getDefaultPersona: () => api.get('/personas/default'),
+  createPersona: (persona) => api.post('/personas', persona),
+  updatePersona: (id, persona) => api.put(`/personas/${id}`, persona),
+  deletePersona: (id) => api.delete(`/personas/${id}`),
+  createPresets: () => api.post('/personas/presets')
+}
+
+export const environmentApi = {
+  getTodayEnvironment: () => api.get('/environments/today'),
+  getEnvironmentByDate: (date) => api.get(`/environments/date/${date}`),
+  getEnvironmentsInRange: (startDate, endDate) => 
+    api.get(`/environments/range?startDate=${startDate}&endDate=${endDate}`),
+  createOrUpdate: (config) => api.post('/environments', config),
+  generateWeekly: () => api.post('/environments/generate-weekly')
+}
+
+export const comparisonApi = {
+  comparePersonas: (request) => api.post('/comparison/compare', request)
+}
+
 export default api
