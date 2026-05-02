@@ -9,6 +9,12 @@
         <router-link to="/" class="nav-link" :class="{ active: $route.path === '/' }">
           <span class="nav-icon">📊</span> 分配
         </router-link>
+        <router-link to="/personas" class="nav-link" :class="{ active: $route.path === '/personas' }">
+          <span class="nav-icon">👤</span> Persona
+        </router-link>
+        <router-link to="/comparison" class="nav-link" :class="{ active: $route.path === '/comparison' }">
+          <span class="nav-icon">🔄</span> 对比
+        </router-link>
         <router-link to="/history" class="nav-link" :class="{ active: $route.path === '/history' }">
           <span class="nav-icon">📅</span> 历史
         </router-link>

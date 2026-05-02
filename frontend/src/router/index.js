@@ -3,6 +3,8 @@ import HomeView from '../views/HomeView.vue'
 import HistoryView from '../views/HistoryView.vue'
 import TrendsView from '../views/TrendsView.vue'
 import RecommendationsView from '../views/RecommendationsView.vue'
+import PersonaView from '../views/PersonaView.vue'
+import ComparisonView from '../views/ComparisonView.vue'
 
 const routes = [
   {
@@ -28,6 +30,18 @@ const routes = [
     name: 'recommendations',
     component: RecommendationsView,
     meta: { title: '推荐建议' }
+  },
+  {
+    path: '/personas',
+    name: 'personas',
+    component: PersonaView,
+    meta: { title: 'Persona 配置' }
+  },
+  {
+    path: '/comparison',
+    name: 'comparison',
+    component: ComparisonView,
+    meta: { title: '多人对比' }
   }
 ]
 

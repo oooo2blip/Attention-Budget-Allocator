@@ -23,6 +23,10 @@ public class AllocationResultDTO {
     private Double wasteRate;
     private List<TaskAllocationDetail> taskDetails;
     private List<String> warnings;
+    private ResultExplanations explanations;
+    private Long usedPersonaId;
+    private String usedPersonaName;
+    private EnvironmentDTO environment;
 
     @Data
     @Builder
@@ -37,5 +41,18 @@ public class AllocationResultDTO {
         private Double happinessContribution;
         private Double growthContribution;
         private Boolean isLowValue;
+        private Double dynamicValueFactor;
+        private ExplanationDTO taskExplanation;
+    }
+
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class ResultExplanations {
+        private ExplanationDTO happinessExplanation;
+        private ExplanationDTO growthExplanation;
+        private ExplanationDTO burnoutExplanation;
+        private List<String> overallSummary;
     }
 }
