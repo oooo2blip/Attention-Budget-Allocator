@@ -78,7 +78,14 @@ public class AllocationCalculatorService {
                     task, allocated, entertainmentDecayFactor, currentState
             );
             
-            boolean isLowValue = isLowValueTask(task, currentState);
+            boolean isLowValue = isLowValueTask(task);
+            
+            double finalHappiness = affectedValues.happiness;
+            double finalGrowth = affectedValues.growth;
+            
+            if (isLowValue && currentState.getDisciplinePenaltyMultiplier() > 1.0) {
+                finalHappiness = affectedValues.happiness / currentState.getDisciplinePenaltyMultiplier();
+            }
             
             if (isLowValue) {
                 lowValueAllocation += allocated;
@@ -90,13 +97,13 @@ public class AllocationCalculatorService {
                     .taskType(task.getType().getDisplayName())
                     .rewardType(task.getRewardType().getDisplayName())
                     .allocatedAmount(allocated)
-                    .happinessContribution(affectedValues.happiness)
-                    .growthContribution(affectedValues.growth)
+                    .happinessContribution(finalHappiness)
+                    .growthContribution(finalGrowth)
                     .isLowValue(isLowValue)
                     .build());
             
-            totalHappiness += affectedValues.happiness;
-            totalGrowth += affectedValues.growth;
+            totalHappiness += finalHappiness;
+            totalGrowth += finalGrowth;
         }
         
         totalHappiness = Math.min(totalHappiness, MAX_HAPPINESS);
@@ -222,7 +229,7 @@ public class AllocationCalculatorService {
         return new StateAffectedValues(adjustedHappiness, adjustedGrowth);
     }
 
-    private boolean isLowValueTask(Task task, UserStateDTO state) {
+    private boolean isLowValueTask(Task task) {
         boolean baseLowValue = false;
         
         if (task.getType() == TaskType.ENTERTAINMENT) {
@@ -235,9 +242,6 @@ public class AllocationCalculatorService {
         
         if (task.getWeight() < 0.6) {
             baseLowValue = true;
-        }
-        
-        if (baseLowValue && state.getDisciplinePenaltyMultiplier() > 1.0) {
         }
         
         return baseLowValue;
