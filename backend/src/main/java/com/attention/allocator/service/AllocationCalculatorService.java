@@ -1,24 +1,15 @@
 package com.attention.allocator.service;
 
-import com.attention.allocator.dto.AllocationItemDTO;
-import com.attention.allocator.dto.AllocationResultDTO;
-import com.attention.allocator.dto.AllocationRequestDTO;
-import com.attention.allocator.entity.AttentionPool;
-import com.attention.allocator.entity.DailyAllocation;
-import com.attention.allocator.entity.DailyResult;
-import com.attention.allocator.entity.Task;
+import com.attention.allocator.dto.*;
+import com.attention.allocator.entity.*;
 import com.attention.allocator.enums.RewardType;
 import com.attention.allocator.enums.TaskType;
-import com.attention.allocator.repository.DailyAllocationRepository;
-import com.attention.allocator.repository.DailyResultRepository;
-import com.attention.allocator.repository.TaskRepository;
+import com.attention.allocator.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -29,6 +20,10 @@ public class AllocationCalculatorService {
     private final DailyAllocationRepository dailyAllocationRepository;
     private final DailyResultRepository dailyResultRepository;
     private final AttentionPoolService attentionPoolService;
+    private final StateService stateService;
+    private final BehaviorInertiaService behaviorInertiaService;
+    private final OverloadService overloadService;
+    private final UserStateRepository userStateRepository;
 
     private static final double MAX_HAPPINESS = 100.0;
     private static final double MAX_GROWTH = 100.0;
@@ -43,6 +38,8 @@ public class AllocationCalculatorService {
         List<Task> tasks = taskRepository.findAll();
         Map<Long, Task> taskMap = tasks.stream()
                 .collect(Collectors.toMap(Task::getId, t -> t));
+        
+        UserStateDTO currentState = stateService.getStateByDate(date);
         
         int totalAllocated = request.getAllocations().stream()
                 .filter(item -> item.getAllocatedAmount() != null)
@@ -62,11 +59,13 @@ public class AllocationCalculatorService {
         double entertainmentRatio = totalAllocated > 0 ? (double) entertainmentAllocated / totalAttention : 0;
         double entertainmentDecayFactor = calculateEntertainmentDecay(entertainmentRatio);
         
+        Map<TaskType, Integer> typeAllocation = calculateTypeAllocation(request, taskMap);
+        
+        double lowValueAllocation = 0.0;
         List<AllocationResultDTO.TaskAllocationDetail> details = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         double totalHappiness = 0.0;
         double totalGrowth = 0.0;
-        double lowValueAllocation = 0.0;
         
         for (AllocationItemDTO item : request.getAllocations()) {
             Task task = taskMap.get(item.getTaskId());
@@ -75,9 +74,11 @@ public class AllocationCalculatorService {
             int allocated = item.getAllocatedAmount() != null ? item.getAllocatedAmount() : 0;
             if (allocated <= 0) continue;
             
-            double happiness = calculateHappiness(task, allocated, entertainmentDecayFactor);
-            double growth = calculateGrowth(task, allocated);
-            boolean isLowValue = isLowValueTask(task);
+            StateAffectedValues affectedValues = calculateWithStateEffects(
+                    task, allocated, entertainmentDecayFactor, currentState
+            );
+            
+            boolean isLowValue = isLowValueTask(task, currentState);
             
             if (isLowValue) {
                 lowValueAllocation += allocated;
@@ -89,13 +90,13 @@ public class AllocationCalculatorService {
                     .taskType(task.getType().getDisplayName())
                     .rewardType(task.getRewardType().getDisplayName())
                     .allocatedAmount(allocated)
-                    .happinessContribution(happiness)
-                    .growthContribution(growth)
+                    .happinessContribution(affectedValues.happiness)
+                    .growthContribution(affectedValues.growth)
                     .isLowValue(isLowValue)
                     .build());
             
-            totalHappiness += happiness;
-            totalGrowth += growth;
+            totalHappiness += affectedValues.happiness;
+            totalGrowth += affectedValues.growth;
         }
         
         totalHappiness = Math.min(totalHappiness, MAX_HAPPINESS);
@@ -103,17 +104,11 @@ public class AllocationCalculatorService {
         
         double wasteRate = totalAllocated > 0 ? (lowValueAllocation / totalAllocated) * 100.0 : 0.0;
         
+        addStateBasedWarnings(warnings, currentState, typeAllocation, wasteRate, totalGrowth, totalAllocated);
+        
         if (entertainmentRatio > ENTERTAINMENT_THRESHOLD_RATIO) {
             warnings.add(String.format("娱乐占比过高(%.1f%%)，快乐值已产生衰减(衰减系数: %.2f)", 
                     entertainmentRatio * 100, entertainmentDecayFactor));
-        }
-        
-        if (wasteRate > 40) {
-            warnings.add(String.format("注意力浪费率较高(%.1f%%)，建议减少低价值行为", wasteRate));
-        }
-        
-        if (totalGrowth < 20 && totalAllocated > 0) {
-            warnings.add("成长值偏低，建议增加学习和工作类任务");
         }
         
         if (isOverdraft) {
@@ -147,6 +142,12 @@ public class AllocationCalculatorService {
         
         dailyAllocationRepository.deleteByDate(date);
         
+        List<Task> tasks = taskRepository.findAll();
+        Map<Long, Task> taskMap = tasks.stream()
+                .collect(Collectors.toMap(Task::getId, t -> t));
+        
+        Map<TaskType, Integer> typeAllocation = calculateTypeAllocation(request, taskMap);
+        
         for (AllocationItemDTO item : request.getAllocations()) {
             if (item.getAllocatedAmount() == null || item.getAllocatedAmount() <= 0) continue;
             
@@ -157,6 +158,31 @@ public class AllocationCalculatorService {
                 allocation.setAllocatedAmount(item.getAllocatedAmount());
                 dailyAllocationRepository.save(allocation);
             });
+        }
+        
+        behaviorInertiaService.updateInertiaFromAllocation(typeAllocation, date);
+        
+        UserState currentState = getCurrentStateEntity(date);
+        if (currentState != null) {
+            StateEffectResult effects = calculateStateEffects(result, typeAllocation, currentState);
+            
+            UserState updatedState = stateService.updateStateWithInertia(
+                    currentState,
+                    effects.energyChange,
+                    effects.focusChange,
+                    effects.burnoutChange,
+                    effects.disciplineChange
+            );
+            
+            stateService.saveStateHistory(
+                    updatedState,
+                    effects.energyChange,
+                    effects.focusChange,
+                    effects.burnoutChange,
+                    effects.disciplineChange
+            );
+            
+            userStateRepository.save(updatedState);
         }
         
         DailyResult dailyResult = dailyResultRepository.findByDate(date)
@@ -173,6 +199,149 @@ public class AllocationCalculatorService {
         dailyResultRepository.save(dailyResult);
         
         return result;
+    }
+
+    private StateAffectedValues calculateWithStateEffects(Task task, 
+                                                            int allocated, 
+                                                            double entertainmentDecayFactor,
+                                                            UserStateDTO state) {
+        double baseHappiness = calculateBaseHappiness(task, allocated, entertainmentDecayFactor);
+        double baseGrowth = calculateBaseGrowth(task, allocated);
+        
+        double energyMultiplier = state.getEnergyMultiplier();
+        double focusMultiplier = state.getFocusMultiplier();
+        double burnoutMultiplier = state.getBurnoutMultiplier();
+        
+        double adjustedHappiness = baseHappiness * energyMultiplier * burnoutMultiplier;
+        double adjustedGrowth = baseGrowth * energyMultiplier;
+        
+        if (task.getType() == TaskType.LEARNING) {
+            adjustedGrowth *= focusMultiplier;
+        }
+        
+        return new StateAffectedValues(adjustedHappiness, adjustedGrowth);
+    }
+
+    private boolean isLowValueTask(Task task, UserStateDTO state) {
+        boolean baseLowValue = false;
+        
+        if (task.getType() == TaskType.ENTERTAINMENT) {
+            baseLowValue = true;
+        }
+        
+        if (task.getRewardType() == RewardType.NO_FEEDBACK && task.getWeight() < 1.0) {
+            baseLowValue = true;
+        }
+        
+        if (task.getWeight() < 0.6) {
+            baseLowValue = true;
+        }
+        
+        if (baseLowValue && state.getDisciplinePenaltyMultiplier() > 1.0) {
+        }
+        
+        return baseLowValue;
+    }
+
+    private void addStateBasedWarnings(List<String> warnings,
+                                        UserStateDTO state,
+                                        Map<TaskType, Integer> typeAllocation,
+                                        double wasteRate,
+                                        double totalGrowth,
+                                        int totalAllocated) {
+        if (state.getEnergy() < 40) {
+            warnings.add(String.format("⚠️ 精力值偏低(%.1f)，所有任务收益已下降(系数: %.2f)", 
+                    state.getEnergy(), state.getEnergyMultiplier()));
+        }
+        
+        if (state.getBurnout() > 50) {
+            warnings.add(String.format("⚠️ 倦怠值偏高(%.1f)，快乐值和成长值已衰减(快乐系数: %.2f)", 
+                    state.getBurnout(), state.getBurnoutMultiplier()));
+        }
+        
+        if (state.getFocus() > 80) {
+            warnings.add(String.format("✨ 专注度很高(%.1f)，学习类任务收益提升(系数: %.2f)", 
+                    state.getFocus(), state.getFocusMultiplier()));
+        }
+        
+        if (state.getDiscipline() > 60 && wasteRate > 30) {
+            warnings.add(String.format("💪 自律惯性较强(%.1f)，浪费行为的负面影响会被放大(惩罚系数: %.2f)", 
+                    state.getDiscipline(), state.getDisciplinePenaltyMultiplier()));
+        }
+        
+        if (wasteRate > 40) {
+            warnings.add(String.format("注意力浪费率较高(%.1f%%)，建议减少低价值行为", wasteRate));
+        }
+        
+        if (totalGrowth < 20 && totalAllocated > 0) {
+            warnings.add("成长值偏低，建议增加学习和工作类任务");
+        }
+    }
+
+    private Map<TaskType, Integer> calculateTypeAllocation(AllocationRequestDTO request,
+                                                              Map<Long, Task> taskMap) {
+        Map<TaskType, Integer> typeAllocation = new EnumMap<>(TaskType.class);
+        
+        for (AllocationItemDTO item : request.getAllocations()) {
+            Task task = taskMap.get(item.getTaskId());
+            if (task != null && item.getAllocatedAmount() != null) {
+                typeAllocation.merge(task.getType(), item.getAllocatedAmount(), Integer::sum);
+            }
+        }
+        
+        return typeAllocation;
+    }
+
+    private StateEffectResult calculateStateEffects(AllocationResultDTO result,
+                                                      Map<TaskType, Integer> typeAllocation,
+                                                      UserState currentState) {
+        double energyChange = 0;
+        double focusChange = 0;
+        double burnoutChange = 0;
+        double disciplineChange = 0;
+
+        int entertainmentAllocation = typeAllocation.getOrDefault(TaskType.ENTERTAINMENT, 0);
+        int learningAllocation = typeAllocation.getOrDefault(TaskType.LEARNING, 0);
+        int workAllocation = typeAllocation.getOrDefault(TaskType.WORK, 0);
+        int totalUsed = result.getUsedAttention();
+
+        if (totalUsed > 80) {
+            energyChange -= (totalUsed - 80) * 0.3;
+        }
+
+        if (entertainmentAllocation > 40) {
+            burnoutChange += 5.0;
+            focusChange -= 3;
+        }
+
+        if (learningAllocation > 30) {
+            disciplineChange += 2.0;
+            if (currentState.getDiscipline() > 50) {
+                focusChange += 2;
+            }
+        }
+
+        if (workAllocation > 40) {
+            energyChange -= 5;
+        }
+
+        if (result.getWasteRate() < 20) {
+            disciplineChange += 1;
+        }
+
+        if (result.getWasteRate() > 50) {
+            if (currentState.getDiscipline() > 40) {
+                disciplineChange -= 1;
+            }
+        }
+
+        return new StateEffectResult(energyChange, focusChange, burnoutChange, disciplineChange);
+    }
+
+    private UserState getCurrentStateEntity(LocalDate date) {
+        return userStateRepository.findByDate(date)
+                .or(() -> userStateRepository.findPreviousState(date))
+                .orElse(null);
     }
 
     private boolean isOverdraftAllowed(LocalDate date) {
@@ -202,7 +371,7 @@ public class AllocationCalculatorService {
         return Math.max(decay, 0.3);
     }
 
-    private double calculateHappiness(Task task, int allocated, double entertainmentDecayFactor) {
+    private double calculateBaseHappiness(Task task, int allocated, double entertainmentDecayFactor) {
         double baseHappiness = 0;
         double rewardMultiplier = 1.0;
         double typeMultiplier = 1.0;
@@ -243,7 +412,7 @@ public class AllocationCalculatorService {
         return baseHappiness;
     }
 
-    private double calculateGrowth(Task task, int allocated) {
+    private double calculateBaseGrowth(Task task, int allocated) {
         double baseGrowth = 0;
         double rewardMultiplier = 1.0;
         double typeMultiplier = 1.0;
@@ -282,22 +451,6 @@ public class AllocationCalculatorService {
         return baseGrowth;
     }
 
-    private boolean isLowValueTask(Task task) {
-        if (task.getType() == TaskType.ENTERTAINMENT) {
-            return true;
-        }
-        
-        if (task.getRewardType() == RewardType.NO_FEEDBACK && task.getWeight() < 1.0) {
-            return true;
-        }
-        
-        if (task.getWeight() < 0.6) {
-            return true;
-        }
-        
-        return false;
-    }
-
     private AllocationResultDTO createBasicResult(LocalDate date, int totalAttention, 
                                                     int usedAttention, boolean isOverdraft) {
         return AllocationResultDTO.builder()
@@ -313,4 +466,9 @@ public class AllocationCalculatorService {
                 .warnings(new ArrayList<>())
                 .build();
     }
+
+    private record StateAffectedValues(double happiness, double growth) {}
+
+    private record StateEffectResult(double energyChange, double focusChange, 
+                                       double burnoutChange, double disciplineChange) {}
 }

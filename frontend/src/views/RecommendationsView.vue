@@ -5,7 +5,7 @@
         <span class="title-icon">💡</span>
         系统建议
       </h1>
-      <p class="page-subtitle">基于你的历史数据，智能优化建议</p>
+      <p class="page-subtitle">基于你的历史数据和状态，智能优化建议</p>
     </div>
 
     <div v-if="loading" class="loading-state">
@@ -13,77 +13,157 @@
       <p class="loading-text">分析中...</p>
     </div>
 
-    <div v-else-if="recommendations.length === 0" class="empty-state card">
-      <div class="empty-icon">✅</div>
-      <h3 class="empty-title">暂无建议</h3>
-      <p class="empty-text">
-        你的注意力分配状态良好！继续保持当前的平衡模式。
-      </p>
-      <div class="tips-section">
-        <h4 class="tips-title">好习惯保持建议</h4>
-        <ul class="tips-list">
-          <li>
-            <span class="tip-icon">📊</span>
-            <span class="tip-text">定期查看趋势分析，了解长期变化</span>
-          </li>
-          <li>
-            <span class="tip-icon">⚖️</span>
-            <span class="tip-text">继续平衡短期快乐和长期成长</span>
-          </li>
-          <li>
-            <span class="tip-icon">🎯</span>
-            <span class="tip-text">设定明确的长期目标并坚持执行</span>
-          </li>
-        </ul>
+    <div v-else class="recommendations-container">
+      <div class="summary-card card" v-if="advancedRecommendations?.summary">
+        <h3 class="summary-title">📋 建议概览</h3>
+        <p class="summary-text">{{ advancedRecommendations.summary }}</p>
+        <div class="summary-stats">
+          <div class="stat-item warning-stat" v-if="advancedRecommendations.urgentCount > 0">
+            <span class="stat-icon">🚨</span>
+            <span class="stat-value">{{ advancedRecommendations.urgentCount }}</span>
+            <span class="stat-label">紧急</span>
+          </div>
+          <div class="stat-item info-stat" v-if="advancedRecommendations.warningCount > 0">
+            <span class="stat-icon">⚠️</span>
+            <span class="stat-value">{{ advancedRecommendations.warningCount }}</span>
+            <span class="stat-label">建议</span>
+          </div>
+          <div class="stat-item success-stat" v-if="advancedRecommendations.infoCount > 0">
+            <span class="stat-icon">✅</span>
+            <span class="stat-value">{{ advancedRecommendations.infoCount }}</span>
+            <span class="stat-label">良好</span>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <div v-else class="recommendations-list">
-      <div class="recommendation-card card" 
-           v-for="(rec, index) in recommendations" 
-           :key="index"
-           :class="`severity-${rec.severity}`">
-        <div class="rec-header">
-          <div class="rec-icon-wrapper">
-            <span class="rec-icon">{{ rec.icon || '💡' }}</span>
-          </div>
-          <div class="rec-title-group">
-            <div class="rec-category">{{ rec.category }}</div>
-            <h3 class="rec-title">{{ rec.title }}</h3>
-          </div>
-          <div v-if="rec.severity !== 'info'" :class="['severity-badge', rec.severity]">
-            {{ getSeverityLabel(rec.severity) }}
+      <div class="recommendations-section" v-if="hasShortTermRecommendations">
+        <h2 class="section-header-title">
+          <span class="section-header-icon">🔴</span>
+          短期建议
+          <span class="section-subtitle">需要立即关注的问题</span>
+        </h2>
+        <div class="recommendations-list">
+          <div class="recommendation-card card" 
+               v-for="(rec, index) in shortTermRecommendations" 
+               :key="'short-' + index"
+               :class="`severity-${rec.severity}`">
+            <div class="rec-header">
+              <div class="rec-icon-wrapper">
+                <span class="rec-icon">{{ rec.icon || '💡' }}</span>
+              </div>
+              <div class="rec-title-group">
+                <div class="rec-category">{{ rec.category }}</div>
+                <h3 class="rec-title">{{ rec.title }}</h3>
+              </div>
+              <div :class="['severity-badge', rec.severity]">
+                {{ getSeverityLabel(rec.severity) }}
+              </div>
+            </div>
+
+            <p class="rec-description">{{ rec.description }}</p>
+
+            <div v-if="rec.currentValue !== undefined && rec.threshold !== undefined" class="rec-metrics">
+              <div class="metric-item">
+                <span class="metric-label">当前值</span>
+                <span :class="['metric-value', rec.currentValue > rec.threshold ? 'warning' : 'normal']">
+                  {{ rec.currentValue.toFixed(1) }}
+                </span>
+              </div>
+              <div class="metric-divider">→</div>
+              <div class="metric-item">
+                <span class="metric-label">建议阈值</span>
+                <span class="metric-value target">{{ rec.threshold.toFixed(1) }}</span>
+              </div>
+            </div>
+
+            <div v-if="rec.suggestions?.length > 0" class="rec-suggestions">
+              <h4 class="suggestions-title">📝 具体建议</h4>
+              <ul class="suggestions-list">
+                <li v-for="(suggestion, sIndex) in rec.suggestions" :key="sIndex">
+                  <span class="suggestion-number">{{ sIndex + 1 }}</span>
+                  <span class="suggestion-text">{{ suggestion }}</span>
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
+      </div>
 
-        <p class="rec-description">{{ rec.description }}</p>
+      <div class="recommendations-section" v-if="hasLongTermRecommendations">
+        <h2 class="section-header-title">
+          <span class="section-header-icon">🔵</span>
+          长期建议
+          <span class="section-subtitle">需要持续关注的趋势</span>
+        </h2>
+        <div class="recommendations-list">
+          <div class="recommendation-card card" 
+               v-for="(rec, index) in longTermRecommendations" 
+               :key="'long-' + index"
+               :class="`severity-${rec.severity}`">
+            <div class="rec-header">
+              <div class="rec-icon-wrapper">
+                <span class="rec-icon">{{ rec.icon || '💡' }}</span>
+              </div>
+              <div class="rec-title-group">
+                <div class="rec-category">{{ rec.category }}</div>
+                <h3 class="rec-title">{{ rec.title }}</h3>
+              </div>
+              <div :class="['severity-badge', rec.severity]">
+                {{ getSeverityLabel(rec.severity) }}
+              </div>
+            </div>
 
-        <div v-if="rec.currentValue !== undefined && rec.threshold !== undefined" class="rec-metrics">
-          <div class="metric-item">
-            <span class="metric-label">当前值</span>
-            <span :class="['metric-value', rec.currentValue > rec.threshold ? 'warning' : 'normal']">
-              {{ rec.currentValue.toFixed(1) }}
-            </span>
-          </div>
-          <div class="metric-divider">→</div>
-          <div class="metric-item">
-            <span class="metric-label">建议阈值</span>
-            <span class="metric-value target">{{ rec.threshold.toFixed(1) }}</span>
+            <p class="rec-description">{{ rec.description }}</p>
+
+            <div v-if="rec.currentValue !== undefined && rec.threshold !== undefined" class="rec-metrics">
+              <div class="metric-item">
+                <span class="metric-label">当前值</span>
+                <span :class="['metric-value', rec.currentValue > rec.threshold ? 'warning' : 'normal']">
+                  {{ rec.currentValue.toFixed(1) }}
+                </span>
+              </div>
+              <div class="metric-divider">→</div>
+              <div class="metric-item">
+                <span class="metric-label">建议阈值</span>
+                <span class="metric-value target">{{ rec.threshold.toFixed(1) }}</span>
+              </div>
+            </div>
+
+            <div v-if="rec.suggestions?.length > 0" class="rec-suggestions">
+              <h4 class="suggestions-title">📝 具体建议</h4>
+              <ul class="suggestions-list">
+                <li v-for="(suggestion, sIndex) in rec.suggestions" :key="sIndex">
+                  <span class="suggestion-number">{{ sIndex + 1 }}</span>
+                  <span class="suggestion-text">{{ suggestion }}</span>
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
+      </div>
 
-        <div v-if="rec.suggestions?.length > 0" class="rec-suggestions">
-          <h4 class="suggestions-title">📝 具体建议</h4>
-          <ul class="suggestions-list">
-            <li v-for="(suggestion, sIndex) in rec.suggestions" :key="sIndex">
-              <span class="suggestion-number">{{ sIndex + 1 }}</span>
-              <span class="suggestion-text">{{ suggestion }}</span>
+      <div v-if="!hasShortTermRecommendations && !hasLongTermRecommendations" class="empty-state card">
+        <div class="empty-icon">✅</div>
+        <h3 class="empty-title">状态良好</h3>
+        <p class="empty-text">
+          你的注意力分配和状态都处于良好水平！继续保持当前的平衡模式。
+        </p>
+        <div class="tips-section">
+          <h4 class="tips-title">好习惯保持建议</h4>
+          <ul class="tips-list">
+            <li>
+              <span class="tip-icon">📊</span>
+              <span class="tip-text">定期查看趋势分析，了解长期变化</span>
+            </li>
+            <li>
+              <span class="tip-icon">⚖️</span>
+              <span class="tip-text">继续平衡短期快乐和长期成长</span>
+            </li>
+            <li>
+              <span class="tip-icon">🎯</span>
+              <span class="tip-text">设定明确的长期目标并坚持执行</span>
             </li>
           </ul>
-        </div>
-
-        <div class="rec-footer">
-          <span class="rec-tip">根据最近7天数据分析</span>
         </div>
       </div>
     </div>
@@ -94,26 +174,44 @@
         <div class="info-section">
           <h4 class="info-section-title">分析依据</h4>
           <p class="info-section-text">
-            系统基于你最近7天的注意力分配数据进行分析，综合考虑以下维度：
+            系统基于你最近14天的注意力分配数据和状态进行分析，综合考虑以下维度：
           </p>
           <ul class="info-list">
             <li>
-              <span class="info-icon">⚠️</span>
-              <strong>浪费率</strong>：低价值活动（娱乐为主）占比
+              <span class="info-icon">⚡</span>
+              <strong>精力值</strong>：影响所有任务的收益
+            </li>
+            <li>
+              <span class="info-icon">😰</span>
+              <strong>倦怠值</strong>：过高会导致快乐和成长衰减
+            </li>
+            <li>
+              <span class="info-icon">🎯</span>
+              <strong>专注度</strong>：学习类任务的加成
+            </li>
+            <li>
+              <span class="info-icon">💪</span>
+              <strong>自律惯性</strong>：高自律会放大浪费的负面影响
             </li>
             <li>
               <span class="info-icon">📈</span>
-              <strong>成长值</strong>：学习和工作类任务的长期贡献
-            </li>
-            <li>
-              <span class="info-icon">😊</span>
-              <strong>快乐值</strong>：娱乐和社交类任务的即时反馈
-            </li>
-            <li>
-              <span class="info-icon">📊</span>
               <strong>趋势变化</strong>：各指标的上升或下降趋势
             </li>
           </ul>
+        </div>
+
+        <div class="info-section">
+          <h4 class="info-section-title">建议类型</h4>
+          <div class="type-legend">
+            <div class="legend-item">
+              <span class="legend-badge short">短期</span>
+              <span class="legend-text">需要立即调整的问题（近3天数据）</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-badge long">长期</span>
+              <span class="legend-text">需要持续关注的趋势（近14天数据）</span>
+            </div>
+          </div>
         </div>
 
         <div class="info-section">
@@ -133,43 +231,33 @@
             </div>
           </div>
         </div>
-
-        <div class="info-section">
-          <h4 class="info-section-title">阈值设定</h4>
-          <div class="threshold-table">
-            <div class="threshold-row">
-              <span class="threshold-label">娱乐浪费率警告</span>
-              <span class="threshold-value">> 50%</span>
-            </div>
-            <div class="threshold-row">
-              <span class="threshold-label">娱乐浪费率建议</span>
-              <span class="threshold-value">> 30%</span>
-            </div>
-            <div class="threshold-row">
-              <span class="threshold-label">成长值严重不足</span>
-              <span class="threshold-value">< 20</span>
-            </div>
-            <div class="threshold-row">
-              <span class="threshold-label">成长值偏低</span>
-              <span class="threshold-value">< 30</span>
-            </div>
-            <div class="threshold-row">
-              <span class="threshold-label">快乐值偏低</span>
-              <span class="threshold-value">< 30</span>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { recommendationApi } from '../services/api'
+import { ref, computed, onMounted } from 'vue'
+import { advancedRecommendationApi } from '../services/api'
 
 const loading = ref(false)
-const recommendations = ref([])
+const advancedRecommendations = ref(null)
+
+const shortTermRecommendations = computed(() => {
+  return advancedRecommendations.value?.shortTermRecommendations || []
+})
+
+const longTermRecommendations = computed(() => {
+  return advancedRecommendations.value?.longTermRecommendations || []
+})
+
+const hasShortTermRecommendations = computed(() => {
+  return shortTermRecommendations.value.length > 0
+})
+
+const hasLongTermRecommendations = computed(() => {
+  return longTermRecommendations.value.length > 0
+})
 
 const getSeverityLabel = (severity) => {
   const labels = {
@@ -184,9 +272,9 @@ const loadRecommendations = async () => {
   loading.value = true
   
   try {
-    const res = await recommendationApi.getRecommendations()
+    const res = await advancedRecommendationApi.getAdvancedRecommendations()
     if (res.success && res.data) {
-      recommendations.value = res.data
+      advancedRecommendations.value = res.data
     }
   } catch (error) {
     console.error('加载推荐失败:', error)
@@ -197,84 +285,46 @@ const loadRecommendations = async () => {
 }
 
 const generateMockRecommendations = () => {
-  const mock = []
-  
-  const hasHighWaste = Math.random() > 0.3
-  const hasLowGrowth = Math.random() > 0.5
-  const hasLowHappiness = Math.random() > 0.7
-  
-  if (hasHighWaste) {
-    mock.push({
-      category: '注意力浪费',
-      title: '娱乐占比偏高',
-      description: `过去7天平均浪费率为${(35 + Math.random() * 20).toFixed(1)}%，建议适当减少低价值活动。`,
-      severity: Math.random() > 0.5 ? 'warning' : 'info',
-      suggestions: [
-        '设定每天的娱乐时间上限',
-        '尝试用更有价值的活动替代部分娱乐',
-        '考虑将娱乐作为完成目标后的奖励',
-        '使用番茄工作法提高工作效率'
-      ],
-      currentValue: 45 + Math.random() * 15,
-      threshold: 30,
-      icon: '⚠️'
-    })
+  advancedRecommendations.value = {
+    summary: '【状态概览】精力：80.0，专注：60.0，倦怠：10.0，自律：30.0。短期建议：1条。长期建议：1条。',
+    urgentCount: 0,
+    warningCount: 1,
+    infoCount: 1,
+    shortTermRecommendations: [
+      {
+        type: 'short_term',
+        category: '注意力浪费',
+        title: '娱乐占比偏高',
+        description: '过去3天平均浪费率为45.0%，建议适当减少低价值活动。',
+        severity: 'info',
+        suggestions: [
+          '设定每天的娱乐时间上限',
+          '尝试用更有价值的活动替代部分娱乐',
+          '考虑将娱乐作为完成目标后的奖励'
+        ],
+        currentValue: 45.0,
+        threshold: 30,
+        icon: '⚠️'
+      }
+    ],
+    longTermRecommendations: [
+      {
+        type: 'long_term',
+        category: '成长趋势',
+        title: '长期成长呈下降趋势',
+        description: '近两周成长值持续下降，长期发展可能受到影响。',
+        severity: 'info',
+        suggestions: [
+          '重新评估长期目标和优先级',
+          '增加学习和工作的时间占比',
+          '选择权重更高的任务优先完成'
+        ],
+        currentValue: 25.0,
+        threshold: 30,
+        icon: '📉'
+      }
+    ]
   }
-  
-  if (hasLowGrowth) {
-    mock.push({
-      category: '成长不足',
-      title: '长期收益偏低',
-      description: `过去7天平均成长值仅为${(15 + Math.random() * 10).toFixed(1)}，这会影响长期发展。`,
-      severity: 'warning',
-      suggestions: [
-        '增加学习类任务的时间分配',
-        '优先完成高权重的工作任务',
-        '设定明确的长期目标并分解执行',
-        '每天至少安排1-2小时专注学习时间'
-      ],
-      currentValue: 18 + Math.random() * 10,
-      threshold: 30,
-      icon: '📉'
-    })
-  }
-  
-  if (hasLowHappiness) {
-    mock.push({
-      category: '快乐不足',
-      title: '即时快乐偏低',
-      description: `过去7天平均快乐值为${(20 + Math.random() * 10).toFixed(1)}，生活可能过于压抑。`,
-      severity: 'info',
-      suggestions: [
-        '适当安排一些娱乐或社交活动',
-        '学会在工作中找到乐趣',
-        '保证充足的休息和放松时间',
-        '培养健康的兴趣爱好'
-      ],
-      currentValue: 25 + Math.random() * 10,
-      threshold: 30,
-      icon: '😊'
-    })
-  }
-  
-  if (!hasHighWaste && !hasLowGrowth && !hasLowHappiness) {
-    mock.push({
-      category: '状态良好',
-      title: '注意力分配状态良好',
-      description: '你最近的注意力分配模式较为平衡，继续保持！',
-      severity: 'success',
-      suggestions: [
-        '继续保持当前的平衡分配',
-        '定期查看趋势分析了解长期变化',
-        '根据实际情况适时调整注意力分配'
-      ],
-      currentValue: 60,
-      threshold: 30,
-      icon: '✅'
-    })
-  }
-  
-  recommendations.value = mock
 }
 
 onMounted(() => {
@@ -737,6 +787,116 @@ onMounted(() => {
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--accent-cyan);
+}
+
+.summary-card {
+  margin-bottom: 2rem;
+}
+
+.summary-title {
+  margin: 0 0 0.75rem 0;
+  font-size: 1rem;
+}
+
+.summary-text {
+  margin: 0 0 1rem 0;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.summary-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.stat-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+}
+
+.warning-stat {
+  background: rgba(255, 68, 68, 0.1);
+  border: 1px solid rgba(255, 68, 68, 0.2);
+}
+
+.info-stat {
+  background: rgba(0, 255, 255, 0.1);
+  border: 1px solid rgba(0, 255, 255, 0.2);
+}
+
+.success-stat {
+  background: rgba(0, 255, 136, 0.1);
+  border: 1px solid rgba(0, 255, 136, 0.2);
+}
+
+.stat-icon {
+  font-size: 1.2rem;
+}
+
+.stat-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.warning-stat .stat-value {
+  color: var(--accent-red);
+}
+
+.info-stat .stat-value {
+  color: var(--accent-cyan);
+}
+
+.success-stat .stat-value {
+  color: var(--accent-green);
+}
+
+.stat-label {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.recommendations-section {
+  margin-bottom: 2rem;
+}
+
+.section-header-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 1.5rem 0;
+  font-size: 1.25rem;
+}
+
+.section-header-icon {
+  font-size: 1.5rem;
+}
+
+.section-subtitle {
+  margin-left: auto;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.type-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.legend-badge.short {
+  background: rgba(255, 68, 68, 0.15);
+  color: var(--accent-red);
+}
+
+.legend-badge.long {
+  background: rgba(0, 170, 255, 0.15);
+  color: var(--accent-blue);
 }
 
 @media (max-width: 600px) {

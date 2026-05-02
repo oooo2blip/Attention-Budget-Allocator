@@ -46,6 +46,10 @@
         </div>
 
         <div class="card">
+          <StatusPanel :state="currentState" />
+        </div>
+
+        <div class="card">
           <div class="section-header">
             <h2 class="section-title">
               <span class="section-icon">📋</span>
@@ -234,10 +238,11 @@
 
 <script setup>
 import { ref, computed, reactive, onMounted, watch } from 'vue'
-import { poolApi, taskApi, allocationApi } from '../services/api'
+import { poolApi, taskApi, allocationApi, stateApi } from '../services/api'
 import ProgressBar from '../components/ProgressBar.vue'
 import TaskCard from '../components/TaskCard.vue'
 import CreateTaskModal from '../components/CreateTaskModal.vue'
+import StatusPanel from '../components/StatusPanel.vue'
 
 const todayDate = computed(() => {
   const now = new Date()
@@ -267,6 +272,7 @@ const showPoolSettings = ref(false)
 const editingTask = ref(null)
 const isCalculating = ref(false)
 const isSaving = ref(false)
+const currentState = ref(null)
 
 const hasAllocations = computed(() => {
   return Object.values(allocations).some(v => v > 0)
@@ -320,9 +326,10 @@ const isTaskLowValue = (taskId) => {
 
 const loadData = async () => {
   try {
-    const [poolRes, tasksRes] = await Promise.all([
+    const [poolRes, tasksRes, stateRes] = await Promise.all([
       poolApi.getTodayPool(),
-      taskApi.getAllTasks()
+      taskApi.getAllTasks(),
+      stateApi.getCurrentState()
     ])
     
     if (poolRes.success && poolRes.data) {
@@ -337,6 +344,10 @@ const loadData = async () => {
           allocations[task.id] = task.cost
         }
       })
+    }
+    
+    if (stateRes.success && stateRes.data) {
+      currentState.value = stateRes.data
     }
   } catch (error) {
     console.error('加载数据失败:', error)
