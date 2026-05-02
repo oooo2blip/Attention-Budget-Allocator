@@ -25,7 +25,7 @@
         
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">基础消耗 (1-100)</label>
+            <label class="form-label">标准消耗 (1-100)</label>
             <input 
               v-model.number="formData.cost"
               type="number" 
